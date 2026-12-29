@@ -46,7 +46,6 @@ jobs:
         run: |
           docker pull --platform "linux/$ARCH" "$BASE"
           docker image inspect "$BASE" --format '{{json .Config}}'
-          docker run --rm --entrypoint /bin/sh "$BASE" -ec 'command -v soju; command -v sojudb; command -v sojuctl; command -v mktemp; command -v ln'
           docker buildx build --load --platform "linux/$ARCH" --build-arg "BASE_IMAGE=$BASE" -t "sojubox:$ARCH" .
           sh tests/smoke.sh "sojubox:$ARCH"
           docker save "sojubox:$ARCH" -o image.tar

@@ -2,6 +2,8 @@
 
 SojuBox packages the upstream [soju IRC bouncer](https://soju.im/) with first-run configuration and persistent SQLite storage.
 
+The official image supplies the soju binaries. SojuBox adds a small BusyBox runtime for the POSIX entrypoint because the upstream image is shell-free.
+
 ## Install
 
 The examples require Linux containers. The default listener stays on the Docker network.
@@ -85,4 +87,4 @@ If startup fails, check Docker logs and verify both mount permissions. Generated
 
 ## Publishing
 
-Set the repository Actions variable `PUBLISH_IMAGES` to `true` after checking the upstream image provenance and redistribution notices on the first verified build. After the first push, set the GHCR package visibility to public and test an anonymous pull. The scheduled workflow keeps the last successfully published tag on test failure.
+Set the repository Actions variable `PUBLISH_IMAGES` to `true` after checking the image provenance and making the corresponding source and notices available for both the upstream soju image and the BusyBox runtime. After the first push, set the GHCR package visibility to public and test an anonymous pull. The scheduled workflow keeps the last successfully published tag on test failure.

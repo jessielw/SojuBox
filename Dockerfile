@@ -1,7 +1,15 @@
 # syntax=docker/dockerfile:1
 ARG BASE_IMAGE=codeberg.org/emersion/soju:latest
-FROM ${BASE_IMAGE}
-USER 0
+FROM ${BASE_IMAGE} AS upstream
+FROM busybox:1.37.0-musl
+ENV PATH=/usr/local/bin:/usr/bin:/bin
+COPY --from=upstream / /opt/soju-upstream/
+RUN mkdir -p /usr/local/bin && for tool in soju sojuctl sojudb; do \
+      test -x "/opt/soju-upstream/$tool" && ln -s "/opt/soju-upstream/$tool" "/usr/local/bin/$tool" || exit 1; \
+    done \
+    && if [ -d /opt/soju-upstream/etc/ssl/certs ]; then \
+      mkdir -p /etc/ssl/certs && cp -a /opt/soju-upstream/etc/ssl/certs/. /etc/ssl/certs/; \
+    fi
 RUN command -v soju && command -v sojuctl && command -v sojudb \
     && mkdir -p /config /run/soju && chown 99:100 /config
 COPY --chmod=0555 entrypoint.sh /usr/local/bin/sojubox
