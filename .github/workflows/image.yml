@@ -1,0 +1,115 @@
+name: SojuBox image
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.upstream.outputs.version }}
+      digest: ${{ steps.upstream.outputs.digest }}
+      platforms: ${{ steps.upstream.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - run: |
+          shellcheck entrypoint.sh tests/smoke.sh
+          docker compose config --quiet
+          python3 -c 'import pathlib, xml.etree.ElementTree as E; [E.parse(p) for p in pathlib.Path(".").glob("**/*.xml")]'
+      - id: upstream
+        run: python3 tests/resolve-upstream.py
+
+  smoke:
+    needs: verify
+    strategy:
+      matrix:
+        platform: ${{ fromJSON(needs.verify.outputs.platforms) }}
+    runs-on: ${{ matrix.platform == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - env:
+          BASE: codeberg.org/emersion/soju@${{ needs.verify.outputs.digest }}
+          ARCH: ${{ matrix.platform }}
+        run: |
+          docker pull --platform "linux/$ARCH" "$BASE"
+          docker image inspect "$BASE" --format '{{json .Config}}'
+          docker run --rm --entrypoint /bin/sh "$BASE" -ec 'command -v soju; command -v sojudb; command -v sojuctl; command -v mktemp; command -v ln'
+          docker buildx build --load --platform "linux/$ARCH" --build-arg "BASE_IMAGE=$BASE" -t "sojubox:$ARCH" .
+          sh tests/smoke.sh "sojubox:$ARCH"
+          docker save "sojubox:$ARCH" -o image.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.platform }}
+          path: image.tar
+          retention-days: 1
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.PUBLISH_IMAGES == 'true'
+    needs: [verify, smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      DIGEST: ${{ needs.verify.outputs.digest }}
+      PLATFORM_JSON: ${{ needs.verify.outputs.platforms }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: actions/download-artifact@v4
+      - name: Publish tested images and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tag="$VERSION-r$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          wrapper=$(git ls-files -s Dockerfile entrypoint.sh .dockerignore | sha256sum | cut -d' ' -f1)
+          current=$(docker buildx imagetools inspect "$image:latest" --raw 2>/dev/null || true)
+          if jq -e --arg base "$DIGEST" --arg wrapper "$wrapper" \
+              '.annotations["org.opencontainers.image.base.digest"] == $base and .annotations["io.sojubox.wrapper"] == $wrapper' \
+              <<<"$current" >/dev/null; then
+            exit 0
+          fi
+          if jq -e '.manifests[]? | select(.platform.architecture == "arm64")' <<<"$current" >/dev/null &&
+             ! jq -e 'index("arm64") != null' <<<"$PLATFORM_JSON" >/dev/null; then
+            echo 'Upstream lost arm64 support. Keeping the current release.' >&2
+            exit 1
+          fi
+          curl --fail --retry 3 --location -o soju-source.tar.gz \
+            "https://codeberg.org/emersion/soju/releases/download/v$VERSION/soju-$VERSION.tar.gz"
+          git archive --format=tar.gz -o wrapper-source.tar.gz HEAD
+          printf 'Upstream image: codeberg.org/emersion/soju@%s\nWrapper revision: %s\n' "$DIGEST" "$GITHUB_SHA" > provenance.txt
+          gh release create "$tag" --target "$GITHUB_SHA" --title "SojuBox $tag" \
+            --notes "Source for $image:$tag. See provenance.txt for the upstream image digest." \
+            soju-source.tar.gz wrapper-source.tar.gz provenance.txt
+          refs=()
+          while read -r arch; do
+            docker load -i "image-$arch/image.tar"
+            ref="$image:$tag-$arch"
+            docker tag "sojubox:$arch" "$ref"
+            docker push "$ref"
+            refs+=("$ref")
+          done < <(jq -r '.[]' <<<"$PLATFORM_JSON")
+          docker buildx imagetools create \
+            --annotation "index:org.opencontainers.image.base.digest=$DIGEST" \
+            --annotation "index:org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --annotation "index:io.sojubox.wrapper=$wrapper" \
+            --annotation "index:org.opencontainers.image.documentation=https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag" \
+            --tag "$image:$tag" "${refs[@]}"
+          docker buildx imagetools create --tag "$image:latest" "$image:$tag"

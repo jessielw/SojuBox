@@ -1,0 +1,68 @@
+"""Resolve a stable upstream image and emit its immutable build inputs."""
+
+import json
+import os
+import re
+import subprocess
+import urllib.request
+
+
+IMAGE = "codeberg.org/emersion/soju"
+API = "https://codeberg.org/api/v1/repos/emersion/soju/releases/latest"
+
+
+def inspect(reference, *options):
+    return subprocess.check_output(
+        ["docker", "buildx", "imagetools", "inspect", reference, *options],
+        text=True,
+    )
+
+
+with urllib.request.urlopen(API, timeout=30) as response:
+    tag = json.load(response)["tag_name"]
+if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+    raise SystemExit(f"Expected a stable upstream release, received {tag!r}")
+version = tag[1:]
+
+for image_tag in (tag, version, "latest"):
+    reference = f"{IMAGE}:{image_tag}"
+    try:
+        descriptor = json.loads(inspect(reference, "--format", "{{json .Manifest}}"))
+        digest = descriptor["digest"]
+        manifest = json.loads(inspect(f"{IMAGE}@{digest}", "--raw"))
+    except subprocess.CalledProcessError:
+        continue
+    platforms = [
+        entry["platform"]["architecture"]
+        for entry in manifest.get("manifests", [])
+        if entry.get("platform", {}).get("os") == "linux"
+    ]
+    if not platforms:
+        details = json.loads(inspect(f"{IMAGE}@{digest}", "--format", "{{json .Image}}"))
+        if details.get("os") == "linux":
+            platforms = [details["architecture"]]
+    if image_tag == "latest":
+        # A moving tag is usable only when every selected image identifies the same release.
+        for architecture in set(platforms) & {"amd64", "arm64"}:
+            subprocess.run(
+                ["docker", "pull", "--platform", f"linux/{architecture}", f"{IMAGE}@{digest}"],
+                check=True,
+            )
+            labels = subprocess.check_output(
+                ["docker", "image", "inspect", "--format", "{{json .Config.Labels}}", f"{IMAGE}@{digest}"],
+                text=True,
+            )
+            label_version = (json.loads(labels) or {}).get("org.opencontainers.image.version", "")
+            if label_version not in (tag, version):
+                raise SystemExit("The upstream latest image does not identify the stable release.")
+    break
+else:
+    raise SystemExit(f"No upstream image found for {tag}")
+
+platforms = [arch for arch in ("amd64", "arm64") if arch in platforms]
+if "amd64" not in platforms:
+    raise SystemExit("Upstream must publish linux/amd64 for the Unraid release.")
+if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+    raise SystemExit("Invalid upstream digest.")
+with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+    output.write(f"version={version}\ndigest={digest}\nplatforms={json.dumps(platforms)}\n")

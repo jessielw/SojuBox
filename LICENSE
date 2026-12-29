@@ -1,0 +1,10 @@
+SPDX-License-Identifier: AGPL-3.0-only
+
+Copyright (C) 2026 SojuBox contributors
+
+SojuBox is licensed under version 3 of the GNU Affero General Public
+License. The complete license text is available at
+https://www.gnu.org/licenses/agpl-3.0.html.
+
+The upstream soju program is separately copyrighted by the soju contributors.
+See https://codeberg.org/emersion/soju for its source and license.
