@@ -8,12 +8,19 @@ fail() {
 }
 
 config=/config/config
-[ -w /config ] || fail '/config must be writable by the container UID/GID.'
-[ -w /run/soju ] || fail 'Mount a private writable tmpfs at /run/soju.'
+identity="$(id -u):$(id -g)"
+[ -w /config ] || fail "/config must be writable by container UID:GID $identity."
+if [ "${1:-}" = sojudb ]; then
+    shift
+    [ -f "$config" ] && [ -r "$config" ] || fail 'Start SojuBox once to initialize /config/config.'
+    exec sojudb -config "$config" "$@"
+fi
+[ -w /run/soju ] || fail "Mount a private tmpfs at /run/soju owned by UID:GID $identity."
 
 if [ ! -e "$config" ] && [ ! -L "$config" ]; then
     hostname=${SOJU_HOSTNAME:-soju.local}
     title=${SOJU_TITLE:-Soju}
+    address=${SOJU_LISTEN_ADDRESS:-}
     port=${SOJU_IRC_PORT:-6667}
     expiry=${SOJU_MESSAGE_EXPIRY:-365d}
     case "$hostname" in
@@ -27,6 +34,15 @@ if [ ! -e "$config" ] && [ ! -L "$config" ]; then
     esac
     [ "${#port}" -le 5 ] && [ "$port" -ge 1024 ] && [ "$port" -le 65535 ] ||
         fail 'SOJU_IRC_PORT must be between 1024 and 65535.'
+    case "$address" in
+        *:*)
+            case "$address" in
+                *[!a-fA-F0-9:.]*) fail 'SOJU_LISTEN_ADDRESS expects an IPv6 address without brackets.' ;;
+            esac
+            address="[$address]"
+            ;;
+        *[!a-zA-Z0-9.-]*) fail 'SOJU_LISTEN_ADDRESS expects an IP address or local hostname.' ;;
+    esac
     days=${expiry%d}
     case "$days" in
         ''|0*|*[!0-9]*) fail 'SOJU_MESSAGE_EXPIRY must be a positive whole number of days, e.g. 365d.' ;;
@@ -40,7 +56,7 @@ if [ ! -e "$config" ] && [ ! -L "$config" ]; then
     cat >"$temp" <<EOF
 hostname $hostname
 title "$title"
-listen irc+insecure://:$port
+listen irc+insecure://$address:$port
 listen unix+admin:///run/soju/admin
 db sqlite3 /config/soju.db
 message-store db

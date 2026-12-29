@@ -2,9 +2,17 @@ services:
   soju:
     image: ${SOJU_IMAGE:-ghcr.io/jessielw/sojubox:latest}
     restart: unless-stopped
+    user: "${SOJU_UID:-99}:${SOJU_GID:-100}"
+    environment:
+      SOJU_HOSTNAME: ${SOJU_HOSTNAME:-soju.local}
+      SOJU_TITLE: ${SOJU_TITLE:-Soju}
+      SOJU_LISTEN_ADDRESS: ${SOJU_LISTEN_ADDRESS:-}
+      SOJU_IRC_PORT: ${SOJU_IRC_PORT:-6667}
+      SOJU_MESSAGE_EXPIRY: ${SOJU_MESSAGE_EXPIRY:-365d}
+      TZ: ${TZ:-Etc/UTC}
     volumes:
       - appdata:/config
     tmpfs:
-      - /run/soju:rw,noexec,nosuid,nodev,uid=99,gid=100,mode=0700,size=1m
+      - /run/soju:rw,noexec,nosuid,nodev,uid=${SOJU_UID:-99},gid=${SOJU_GID:-100},mode=0700,size=1m
 volumes:
   appdata:

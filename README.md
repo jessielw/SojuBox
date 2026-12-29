@@ -27,11 +27,18 @@ For a local build, run `docker build -t sojubox:local .` and launch with that im
 | --- | --- | --- |
 | `SOJU_HOSTNAME` | `soju.local` | Initial IRC server hostname |
 | `SOJU_TITLE` | `Soju` | Initial server title. Supports letters, digits, spaces, periods, underscores and hyphens |
+| `SOJU_LISTEN_ADDRESS` | empty | Initial bind address inside the container. Empty listens on all interfaces. Use an unbracketed IPv6 address, IPv4 address, or local hostname |
 | `SOJU_IRC_PORT` | `6667` | Initial container listener, from 1024 to 65535 |
 | `SOJU_MESSAGE_EXPIRY` | `365d` | Initial history retention in whole days |
-| `TZ` | `Etc/UTC` | Runtime timezone where zoneinfo is available |
+| `TZ` | `Etc/UTC` | Runtime IANA timezone, for example `America/New_York` |
 
-Edit `/config/config` and restart to change an existing installation. If you change the listener, update Docker port mappings and the proxy upstream accordingly. Bind-mounted appdata must be writable by UID 99 and GID 100. For another identity, set Docker's `--user` and match the ownership of appdata and runtime tmpfs.
+The `SOJU_*` settings in the table apply only when creating a config. In Compose, set them in a project `.env` file. Edit `/config/config` and restart to change an existing installation. Use the default bind address with Docker port publishing or SWAG. A container loopback address such as `127.0.0.1` accepts connections only from inside that container.
+
+### Ownership and permissions
+
+SojuBox runs as UID 99 and GID 100 by default. It uses umask `077` because appdata contains account information and IRC history. Files created by the wrapper and daemon are private by default. Existing ownership and modes are kept.
+
+For a custom identity in Compose, set `SOJU_UID` and `SOJU_GID` in `.env`. They set Docker's user and the tmpfs owner together. Replace the default named appdata volume mapping with a bind mount prepared for that identity, or update ownership of your existing dedicated appdata while the service is stopped. For Docker CLI or Unraid Extra Parameters, use `--user UID:GID` and set matching `uid=` and `gid=` in the `--tmpfs` option. Pass the same identity to one-off admin containers.
 
 ## Accounts
 
@@ -39,12 +46,12 @@ Initialize the config by starting the container once. Then run:
 
 ```sh
 docker stop soju
-docker run --rm -it --volumes-from soju --entrypoint sojudb \
-  ghcr.io/jessielw/sojubox:latest -config /config/config create-user alice -admin
+docker run --rm -it --volumes-from soju \
+  ghcr.io/jessielw/sojubox:latest sojudb create-user alice -admin
 docker start soju
 ```
 
-Use the exact image tag of your running container and its UID/GID. The password is entered at a hidden terminal prompt. With Compose, stop the service, run `docker compose run --rm --entrypoint sojudb soju -config /config/config create-user alice -admin`, then start it again. Use `change-password alice` in the same offline flow for resets.
+Use the exact image tag of your running container and its UID/GID. The password is entered at a hidden terminal prompt. With Compose, stop the service, run `docker compose run --rm soju sojudb create-user alice -admin`, then start it again. Use `sojudb change-password alice` in the same offline flow for resets.
 
 For online status, run `docker exec soju sojuctl -config /config/config user status`. Keep the admin socket directive for Docker's health check. For a custom setup without an admin socket, disable the image's health check.
 
