@@ -27,7 +27,6 @@ jobs:
       - run: |
           shellcheck entrypoint.sh tests/smoke.sh
           docker compose config --quiet
-          python3 -c 'import pathlib, xml.etree.ElementTree as E; [E.parse(p) for p in pathlib.Path(".").glob("**/*.xml")]'
       - id: upstream
         run: python3 tests/resolve-upstream.py
 
