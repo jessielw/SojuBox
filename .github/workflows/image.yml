@@ -89,7 +89,7 @@ jobs:
             echo 'Upstream lost arm64 support. Keeping the current release.' >&2
             exit 1
           fi
-          curl --fail --retry 3 --location -o soju-source.tar.gz \
+          curl --fail --retry 3 --user-agent container-image-ci/1.0 --location -o soju-source.tar.gz \
             "https://codeberg.org/emersion/soju/releases/download/v$VERSION/soju-$VERSION.tar.gz"
           git archive --format=tar.gz -o wrapper-source.tar.gz HEAD
           printf 'Upstream image: codeberg.org/emersion/soju@%s\nWrapper revision: %s\n' "$DIGEST" "$GITHUB_SHA" > provenance.txt

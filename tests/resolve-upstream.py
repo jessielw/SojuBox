@@ -4,11 +4,16 @@ import json
 import os
 import re
 import subprocess
+import time
+import urllib.error
 import urllib.request
 
 
 IMAGE = "codeberg.org/emersion/soju"
 API = "https://codeberg.org/api/v1/repos/emersion/soju/releases/latest"
+# Codeberg rejects the default urllib User-Agent with HTTP 403.
+USER_AGENT = "container-image-ci/1.0"
+ATTEMPTS = 4
 
 
 def inspect(reference, *options):
@@ -18,8 +23,25 @@ def inspect(reference, *options):
     )
 
 
-with urllib.request.urlopen(API, timeout=30) as response:
-    tag = json.load(response)["tag_name"]
+def fetch_json(url):
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            # Other 4xx responses will not succeed on retry.
+            if error.code != 429 and error.code < 500:
+                raise SystemExit(f"{url} returned HTTP {error.code}: {error.read(200)!r}")
+            failure = error
+        except OSError as error:
+            failure = error
+        if attempt < ATTEMPTS:
+            time.sleep(5 * 2 ** (attempt - 1))
+    raise SystemExit(f"{url} failed after {ATTEMPTS} attempts: {failure}")
+
+
+tag = fetch_json(API)["tag_name"]
 if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
     raise SystemExit(f"Expected a stable upstream release, received {tag!r}")
 version = tag[1:]
