@@ -22,8 +22,8 @@ jobs:
       digest: ${{ steps.upstream.outputs.digest }}
       platforms: ${{ steps.upstream.outputs.platforms }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
       - run: |
           shellcheck entrypoint.sh tests/smoke.sh
           docker compose config --quiet
@@ -37,8 +37,8 @@ jobs:
         platform: ${{ fromJSON(needs.verify.outputs.platforms) }}
     runs-on: ${{ matrix.platform == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
       - env:
           BASE: codeberg.org/emersion/soju@${{ needs.verify.outputs.digest }}
           ARCH: ${{ matrix.platform }}
@@ -48,7 +48,7 @@ jobs:
           docker buildx build --load --platform "linux/$ARCH" --build-arg "BASE_IMAGE=$BASE" -t "sojubox:$ARCH" .
           sh tests/smoke.sh "sojubox:$ARCH"
           docker save "sojubox:$ARCH" -o image.tar
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: image-${{ matrix.platform }}
           path: image.tar
@@ -67,9 +67,9 @@ jobs:
       PLATFORM_JSON: ${{ needs.verify.outputs.platforms }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: actions/download-artifact@v8
       - name: Publish tested images and source
         shell: bash
         run: |
